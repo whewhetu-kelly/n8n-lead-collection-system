@@ -1,0 +1,350 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Send an inquiry</title>
+<style>
+  :root {
+    --bg: #eef2f4;
+    --card: #ffffff;
+    --ink: #14222e;
+    --muted: #5b6b78;
+    --line: #cfd8de;
+    --accent: #0f6e73;
+    --accent-dark: #0b5559;
+    --error: #b3261e;
+    --error-bg: #fdeceb;
+    --ok: #1f7a4d;
+    --ok-bg: #e8f5ee;
+  }
+  * { box-sizing: border-box; }
+  html { -webkit-text-size-adjust: 100%; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--ink);
+    font-family: "Segoe UI", system-ui, -apple-system, Roboto, "Helvetica Neue", Arial, sans-serif;
+    line-height: 1.5;
+  }
+  .wrap { min-height: 100vh; display: flex; justify-content: center; padding: 20px 16px 48px; }
+  .card {
+    width: 100%;
+    max-width: 560px;
+    align-self: flex-start;
+    background: var(--card);
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    padding: 24px 20px 28px;
+    margin-top: 8px;
+  }
+  h1 { margin: 0 0 6px; font-size: 1.6rem; line-height: 1.2; letter-spacing: -0.01em; }
+  .lead { margin: 0 0 22px; color: var(--muted); font-size: 1rem; }
+
+  .field { margin-bottom: 16px; }
+  label { display: block; font-weight: 600; font-size: 0.95rem; margin-bottom: 6px; }
+  .hint { display: block; font-weight: 400; color: var(--muted); font-size: 0.85rem; margin-top: 2px; }
+  input, select, textarea {
+    width: 100%;
+    font: inherit;
+    color: var(--ink);
+    background: #fff;
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    padding: 12px 12px;
+    min-height: 46px;
+  }
+  textarea { min-height: 110px; resize: vertical; }
+  input:focus, select:focus, textarea:focus, button:focus-visible {
+    outline: 3px solid rgba(15, 110, 115, 0.35);
+    outline-offset: 1px;
+    border-color: var(--accent);
+  }
+  .field.invalid input, .field.invalid select, .field.invalid textarea { border-color: var(--error); }
+  .err { display: none; color: var(--error); font-size: 0.875rem; margin-top: 5px; }
+  .field.invalid .err { display: block; }
+
+  .alert { border-radius: 8px; padding: 12px 14px; margin-bottom: 18px; font-size: 0.95rem; }
+  .alert[hidden], #success[hidden], #leadForm[hidden] { display: none; }
+  .alert.error { background: var(--error-bg); color: var(--error); border: 1px solid #f2c4c0; }
+  .alert ul { margin: 6px 0 0; padding-left: 20px; }
+
+  button {
+    font: inherit;
+    font-weight: 600;
+    cursor: pointer;
+    border: 0;
+    border-radius: 8px;
+    min-height: 48px;
+    padding: 12px 20px;
+  }
+  .primary { width: 100%; background: var(--accent); color: #fff; display: inline-flex; align-items: center; justify-content: center; gap: 10px; }
+  .primary:hover { background: var(--accent-dark); }
+  .primary[disabled] { opacity: 0.75; cursor: not-allowed; }
+  .spinner {
+    width: 18px; height: 18px; border-radius: 50%;
+    border: 3px solid rgba(255,255,255,0.45); border-top-color: #fff;
+    animation: spin 0.8s linear infinite; display: none;
+  }
+  .loading .spinner { display: inline-block; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  @media (prefers-reduced-motion: reduce) { .spinner { animation-duration: 2.4s; } }
+
+  #success { background: var(--ok-bg); border: 1px solid #bfe3cf; border-radius: 10px; padding: 22px 18px; }
+  #success h2 { margin: 0 0 8px; font-size: 1.3rem; color: var(--ok); }
+  #success p { margin: 0 0 8px; }
+  #success .ref { color: var(--muted); font-size: 0.9rem; }
+  .secondary { margin-top: 14px; background: #fff; color: var(--ink); border: 1px solid var(--line); }
+  .secondary:hover { background: #f4f7f8; }
+
+  @media (min-width: 640px) {
+    .card { padding: 32px 32px 36px; margin-top: 32px; }
+    h1 { font-size: 1.9rem; }
+  }
+</style>
+</head>
+<body>
+<main class="wrap">
+  <section class="card">
+    <h1>Tell us what you need</h1>
+    <p class="lead">Share a few details and a representative will contact you.</p>
+
+    <div id="alert" class="alert error" role="alert" tabindex="-1" hidden></div>
+
+    <form id="leadForm" novalidate>
+      <div class="field" data-field="full_name">
+        <label for="full_name">Full name</label>
+        <input id="full_name" name="full_name" type="text" autocomplete="name" maxlength="100">
+        <span class="err" id="err_full_name"></span>
+      </div>
+
+      <div class="field" data-field="email">
+        <label for="email">Email address</label>
+        <input id="email" name="email" type="email" autocomplete="email" inputmode="email" maxlength="120">
+        <span class="err" id="err_email"></span>
+      </div>
+
+      <div class="field" data-field="phone">
+        <label for="phone">Phone number <span class="hint">Nigerian number, for example 0803 123 4567</span></label>
+        <input id="phone" name="phone" type="tel" autocomplete="tel" inputmode="tel" maxlength="20">
+        <span class="err" id="err_phone"></span>
+      </div>
+
+      <div class="field" data-field="business_type">
+        <label for="business_type">Business or inquiry type</label>
+        <select id="business_type" name="business_type">
+          <option value="">Choose one</option>
+          <option>Real estate</option>
+          <option>Marketing agency</option>
+          <option>Consulting</option>
+          <option>Retail or e-commerce</option>
+          <option>Other</option>
+        </select>
+        <span class="err" id="err_business_type"></span>
+      </div>
+
+      <div class="field" data-field="budget">
+        <label for="budget">Budget in naira <span class="hint">Enter a number, for example 250000</span></label>
+        <input id="budget" name="budget" type="text" inputmode="numeric" autocomplete="off" maxlength="15">
+        <span class="err" id="err_budget"></span>
+      </div>
+
+      <div class="field" data-field="message">
+        <label for="message">What do you need help with?</label>
+        <textarea id="message" name="message" maxlength="1000"></textarea>
+        <span class="err" id="err_message"></span>
+      </div>
+
+      <button type="submit" class="primary" id="submitBtn">
+        <span class="spinner" aria-hidden="true"></span>
+        <span id="submitLabel">Send inquiry</span>
+      </button>
+    </form>
+
+    <div id="success" role="status" tabindex="-1" hidden>
+      <h2>Inquiry received</h2>
+      <p id="successMessage"></p>
+      <p class="ref" id="successRef"></p>
+      <button type="button" class="secondary" id="againBtn">Send another inquiry</button>
+    </div>
+  </section>
+</main>
+
+<script>
+  // ---------------------------------------------------------------
+  // SETTINGS
+  // While building, use the TEST URL (works once after you click
+  // "Listen for test event" in n8n).
+  // After you publish the workflow, switch to the PRODUCTION URL.
+  // ---------------------------------------------------------------
+  const WEBHOOK_URL = 'http://localhost:5678/webhook/lead-submit';
+  // const WEBHOOK_URL = 'http://localhost:5678/webhook/lead-submit';
+
+  const form = document.getElementById('leadForm');
+  const alertBox = document.getElementById('alert');
+  const successBox = document.getElementById('success');
+  const submitBtn = document.getElementById('submitBtn');
+  const submitLabel = document.getElementById('submitLabel');
+  const fieldNames = ['full_name', 'email', 'phone', 'business_type', 'budget', 'message'];
+  let submitting = false;
+
+  function normalizePhone(raw) {
+    let d = String(raw || '').replace(/\D/g, '');
+    if (d.startsWith('234')) return d;
+    if (d.startsWith('0')) return '234' + d.slice(1);
+    if (d.length === 10) return '234' + d;
+    return d;
+  }
+
+  function getData() {
+    const data = {};
+    fieldNames.forEach(n => { data[n] = form.elements[n].value.trim(); });
+    return data;
+  }
+
+  function validate(data) {
+    const errors = {};
+    if (data.full_name.replace(/\s+/g, ' ').length < 2) {
+      errors.full_name = 'Enter your full name.';
+    }
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(data.email.toLowerCase())) {
+      errors.email = 'Enter a valid email address, for example name@example.com.';
+    }
+    if (!/^234\d{10}$/.test(normalizePhone(data.phone))) {
+      errors.phone = 'Enter a valid Nigerian phone number, for example 0803 123 4567.';
+    }
+    if (!data.business_type) {
+      errors.business_type = 'Choose the option that fits best.';
+    }
+    const budgetRaw = data.budget.replace(/[,\s\u20A6]/g, '');
+    if (budgetRaw === '' || isNaN(Number(budgetRaw)) || Number(budgetRaw) < 0) {
+      errors.budget = 'Enter your budget as a number, for example 250000.';
+    }
+    if (data.message.length < 5) {
+      errors.message = 'Tell us briefly what you need help with.';
+    }
+    return errors;
+  }
+
+  function clearErrors() {
+    document.querySelectorAll('.field').forEach(f => f.classList.remove('invalid'));
+    fieldNames.forEach(n => { document.getElementById('err_' + n).textContent = ''; });
+    alertBox.hidden = true;
+    alertBox.innerHTML = '';
+  }
+
+  function showFieldErrors(errors) {
+    let first = null;
+    Object.keys(errors).forEach(n => {
+      const wrap = document.querySelector('[data-field="' + n + '"]');
+      wrap.classList.add('invalid');
+      document.getElementById('err_' + n).textContent = errors[n];
+      if (!first) first = form.elements[n];
+    });
+    if (first) first.focus();
+  }
+
+  function showAlert(message, list) {
+    alertBox.innerHTML = '';
+    const p = document.createElement('div');
+    p.textContent = message;
+    alertBox.appendChild(p);
+    if (Array.isArray(list) && list.length) {
+      const ul = document.createElement('ul');
+      list.forEach(item => {
+        const li = document.createElement('li');
+        li.textContent = String(item);
+        ul.appendChild(li);
+      });
+      alertBox.appendChild(ul);
+    }
+    alertBox.hidden = false;
+    alertBox.focus();
+  }
+
+  function setLoading(on) {
+    submitting = on;
+    submitBtn.disabled = on;
+    submitBtn.classList.toggle('loading', on);
+    submitLabel.textContent = on ? 'Sending...' : 'Send inquiry';
+  }
+
+  function showSuccess(body) {
+    form.hidden = true;
+    document.getElementById('successMessage').textContent =
+      body.message || 'Thank you. Your inquiry has been received.';
+    document.getElementById('successRef').textContent =
+      body.lead_id ? 'Reference: ' + body.lead_id : '';
+    successBox.hidden = false;
+    successBox.focus();
+  }
+
+  form.addEventListener('submit', async function (e) {
+    e.preventDefault();
+    if (submitting) return;
+    clearErrors();
+
+    const data = getData();
+    const errors = validate(data);
+    if (Object.keys(errors).length) {
+      showFieldErrors(errors);
+      return;
+    }
+
+    const payload = {
+      full_name: data.full_name,
+      email: data.email,
+      phone: data.phone,
+      business_type: data.business_type,
+      budget: data.budget,
+      message: data.message,
+      source: 'web_form'
+    };
+
+    setLoading(true);
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 20000);
+
+    try {
+      const res = await fetch(WEBHOOK_URL, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+        signal: controller.signal
+      });
+      let body = null;
+      try { body = await res.json(); } catch (_) { body = null; }
+
+      if (res.ok && body && body.success) {
+        showSuccess(body);
+      } else if (res.status === 400 && body) {
+        showAlert(body.message || 'Please correct the errors and try again.', body.errors);
+      } else if (res.status === 404) {
+        console.warn('Webhook returned 404. In n8n, click "Listen for test event" (test URL) or publish the workflow (production URL).');
+        showAlert('This service is not available right now. Please try again later.');
+      } else {
+        showAlert('Something went wrong on our side. Please try again in a moment.');
+      }
+    } catch (err) {
+      if (err && err.name === 'AbortError') {
+        showAlert('The request took too long. Check your connection and try again.');
+      } else {
+        console.warn('Request failed:', err);
+        showAlert('We could not reach the server. Check your connection and try again.');
+      }
+    } finally {
+      clearTimeout(timer);
+      setLoading(false);
+    }
+  });
+
+  document.getElementById('againBtn').addEventListener('click', function () {
+    form.reset();
+    clearErrors();
+    successBox.hidden = true;
+    form.hidden = false;
+    form.elements.full_name.focus();
+  });
+</script>
+</body>
+</html>

@@ -1,0 +1,831 @@
+{
+  "name": "Lead Collection System",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "lead-submit",
+        "responseMode": "responseNode",
+        "options": {
+          "allowedOrigins": "*"
+        }
+      },
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.1,
+      "position": [
+        0,
+        0
+      ],
+      "id": "aa3778d0-c5a8-47a2-96b9-a46c50b02f99",
+      "name": "Webhook",
+      "webhookId": "dc6be438-2ac3-487b-ad5e-46f670bf677d"
+    },
+    {
+      "parameters": {
+        "jsCode": "const body = $input.first().json.body || {};\nconst errors = [];\n\nconst full_name = String(body.full_name || '').trim().replace(/\\s+/g, ' ');\nconst email = String(body.email || '').trim().toLowerCase();\nconst rawPhone = String(body.phone || '').trim();\nconst business_type = String(body.business_type || '').trim();\nconst message = String(body.message || '').trim();\nconst budgetRaw = String(body.budget ?? '').replace(/[,\\s₦]/g, '');\n\nif (full_name.length < 2) errors.push('Full name is required');\n\nif (!/^[^\\s@]+@[^\\s@]+\\.[^\\s@]{2,}$/.test(email)) {\n  errors.push('A valid email address is required');\n}\n\nlet digits = rawPhone.replace(/\\D/g, '');\nif (digits.startsWith('234')) {\n  // already in standard format\n} else if (digits.startsWith('0')) {\n  digits = '234' + digits.slice(1);\n} else if (digits.length === 10) {\n  digits = '234' + digits;\n}\nconst phoneOk = /^234\\d{10}$/.test(digits);\nif (!phoneOk) errors.push('A valid Nigerian phone number is required');\n\nconst budget = Number(budgetRaw);\nconst budgetOk = budgetRaw !== '' && !isNaN(budget) && budget >= 0;\nif (!budgetOk) errors.push('Budget must be a valid number');\n\nreturn [{\n  json: {\n    is_valid: errors.length === 0,\n    errors,\n    full_name,\n    email,\n    phone: phoneOk ? digits : rawPhone,\n    business_type,\n    budget: budgetOk ? budget : null,\n    message,\n    source: body.source || 'web_form',\n    created_at: new Date().toISOString()\n  }\n}];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        208,
+        0
+      ],
+      "id": "c2c2aeab-e4c4-485d-81d0-7a0a9709e036",
+      "name": "Validate and Clean"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 3
+          },
+          "conditions": [
+            {
+              "id": "7e22a831-2906-4785-9421-2bd597822773",
+              "leftValue": "={{ $json.is_valid }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        416,
+        0
+      ],
+      "id": "186d9454-830f-47d2-be8d-72421b704467",
+      "name": "Is Valid?"
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ { \"success\": false, \"message\": \"Please correct the errors and try again.\", \"errors\": $json.errors } }}",
+        "options": {
+          "responseCode": 400
+        }
+      },
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.5,
+      "position": [
+        624,
+        96
+      ],
+      "id": "e142440c-b284-4a17-abfc-8a4a9db222c0",
+      "name": "Respond Invalid"
+    },
+    {
+      "parameters": {
+        "documentId": {
+          "__rl": true,
+          "value": "YOUR_SPREADSHEET_ID",
+          "mode": "list",
+          "cachedResultName": "Lead Collection Database",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/YOUR_SPREADSHEET_ID/edit?usp=drivesdk"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "gid=0",
+          "mode": "list",
+          "cachedResultName": "Leads",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/YOUR_SPREADSHEET_ID/edit#gid=0"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        624,
+        -96
+      ],
+      "id": "1d35c923-a80f-4172-a156-fbca05208800",
+      "name": "Get Existing Leads",
+      "alwaysOutputData": true,
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "zcA1ysjC3iObNgaa",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const lead = $('Validate and Clean').first().json;\nconst rows = $input.all().map(i => i.json);\n\nconst normEmail = (e) => String(e || '').trim().toLowerCase();\nconst normPhone = (p) => {\n  let d = String(p || '').replace(/\\D/g, '');\n  if (d.startsWith('234')) return d;\n  if (d.startsWith('0')) return '234' + d.slice(1);\n  if (d.length === 10) return '234' + d;\n  return d;\n};\n\nconst email = normEmail(lead.email);\nconst phone = normPhone(lead.phone);\n\nconst match = rows.find(r =>\n  (r.email && normEmail(r.email) === email) ||\n  (r.phone && normPhone(r.phone) === phone)\n);\n\nconst budget = Number(lead.budget);\nlet lead_category = 'Cold';\nif (budget >= 500000) lead_category = 'Hot';\nelse if (budget >= 100000) lead_category = 'Warm';\n\nconst now = new Date().toISOString();\nconst lead_id = 'LD-' + Date.now().toString(36).toUpperCase() + '-' +\n  Math.random().toString(36).slice(2, 6).toUpperCase();\n\nreturn [{\n  json: {\n    is_duplicate: !!match,\n    duplicate_of: match ? (match.lead_id || '') : '',\n    lead_id,\n    full_name: lead.full_name,\n    email,\n    phone,\n    business_type: lead.business_type,\n    budget: lead.budget,\n    source: lead.source,\n    lead_category,\n    lead_status: 'New',\n    created_at: now,\n    updated_at: now,\n    message: lead.message\n  }\n}];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        832,
+        -96
+      ],
+      "id": "60616c9e-bc3d-4822-ad71-8dedd715c152",
+      "name": "Check Duplicate and Categorize"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 3
+          },
+          "conditions": [
+            {
+              "id": "9c5da854-9432-477c-af5f-b690f28e504f",
+              "leftValue": "={{ $json.is_duplicate }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        1040,
+        -96
+      ],
+      "id": "b313ec81-c779-4356-8234-dc6f1adf05c8",
+      "name": "Is Duplicate?"
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ \"success\": true, \"duplicate\": true, \"message\": \"Thanks, we already have your details and a representative will contact you soon.\" }) }}",
+        "options": {
+          "responseCode": 200
+        }
+      },
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.5,
+      "position": [
+        1248,
+        -192
+      ],
+      "id": "006833e6-b36b-4337-b7d0-8e7756d40870",
+      "name": "Respond Duplicate"
+    },
+    {
+      "parameters": {
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "value": "YOUR_SPREADSHEET_ID",
+          "mode": "list",
+          "cachedResultName": "Lead Collection Database",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/YOUR_SPREADSHEET_ID/edit?usp=drivesdk"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "gid=0",
+          "mode": "list",
+          "cachedResultName": "Leads",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/YOUR_SPREADSHEET_ID/edit#gid=0"
+        },
+        "columns": {
+          "mappingMode": "autoMapInputData",
+          "value": {},
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "lead_id",
+              "displayName": "lead_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "full_name",
+              "displayName": "full_name",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "email",
+              "displayName": "email",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "phone",
+              "displayName": "phone",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "business_type",
+              "displayName": "business_type",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "budget",
+              "displayName": "budget",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "source",
+              "displayName": "source",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "lead_category",
+              "displayName": "lead_category",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "lead_status",
+              "displayName": "lead_status",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "created_at",
+              "displayName": "created_at",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "updated_at",
+              "displayName": "updated_at",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "message",
+              "displayName": "message",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "is_duplicate",
+              "displayName": "is_duplicate",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "duplicate_of",
+              "displayName": "duplicate_of",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {
+          "handlingExtraData": "ignoreIt"
+        }
+      },
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        1248,
+        0
+      ],
+      "id": "c24791b6-bf9d-4d53-99d5-1474f3f379e4",
+      "name": "Save Lead to Sheet",
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "zcA1ysjC3iObNgaa",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "sendTo": "owner@gmail.com",
+        "subject": "=New {{ $('Check Duplicate and Categorize').item.json.lead_category }} lead: {{ $('Check Duplicate and Categorize').item.json.full_name }}",
+        "message": "=<div style=\"font-family:Arial,sans-serif;max-width:560px;margin:auto;border:1px solid #e5e7eb;border-radius:8px;overflow:hidden\">\n  <div style=\"background:#1f2937;color:#ffffff;padding:16px 20px\">\n    <h2 style=\"margin:0;font-size:18px\">New Lead Received</h2>\n  </div>\n  <table style=\"width:100%;border-collapse:collapse;font-size:14px\">\n    <tr><td style=\"padding:10px 20px;color:#6b7280\">Name</td><td style=\"padding:10px 20px\"><b>{{ $('Check Duplicate and Categorize').item.json.full_name }}</b></td></tr>\n    <tr><td style=\"padding:10px 20px;color:#6b7280\">Email</td><td style=\"padding:10px 20px\">{{ $('Check Duplicate and Categorize').item.json.email }}</td></tr>\n    <tr><td style=\"padding:10px 20px;color:#6b7280\">Phone</td><td style=\"padding:10px 20px\">{{ $('Check Duplicate and Categorize').item.json.phone }}</td></tr>\n    <tr><td style=\"padding:10px 20px;color:#6b7280\">Inquiry type</td><td style=\"padding:10px 20px\">{{ $('Check Duplicate and Categorize').item.json.business_type }}</td></tr>\n    <tr><td style=\"padding:10px 20px;color:#6b7280\">Budget</td><td style=\"padding:10px 20px\">NGN {{ Number($('Check Duplicate and Categorize').item.json.budget).toLocaleString('en-NG') }}</td></tr>\n    <tr><td style=\"padding:10px 20px;color:#6b7280\">Lead category</td><td style=\"padding:10px 20px\"><b>{{ $('Check Duplicate and Categorize').item.json.lead_category }}</b></td></tr>\n    <tr><td style=\"padding:10px 20px;color:#6b7280\">Message</td><td style=\"padding:10px 20px\">{{ $('Check Duplicate and Categorize').item.json.message }}</td></tr>\n    <tr><td style=\"padding:10px 20px;color:#6b7280\">Submitted</td><td style=\"padding:10px 20px\">{{ new Date($('Check Duplicate and Categorize').item.json.created_at).toLocaleString('en-GB', { timeZone: 'Africa/Lagos' }) }}</td></tr>\n  </table>\n  <div style=\"padding:12px 20px;background:#f9fafb;color:#6b7280;font-size:12px\">Lead ID: {{ $('Check Duplicate and Categorize').item.json.lead_id }}</div>\n</div>",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.2,
+      "position": [
+        1456,
+        0
+      ],
+      "id": "74bda41b-e6db-4108-943e-0c2ff1a31d6e",
+      "name": "Notify Owner",
+      "webhookId": "bf0c94fc-bc68-4b2a-b533-81a7911038fd",
+      "retryOnFail": true,
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "ZIY67faWkdnEO7qJ",
+          "name": "Gmail account"
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ { \"success\": true, \"duplicate\": false, \"message\": \"Thank you. Your inquiry has been received and a representative will contact you soon.\", \"lead_id\": $('Check Duplicate and Categorize').item.json.lead_id } }}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.5,
+      "position": [
+        1664,
+        0
+      ],
+      "id": "ee76596d-2058-4d4e-b44d-571bb054c587",
+      "name": "Respond Success"
+    },
+    {
+      "parameters": {
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "value": "YOUR_SPREADSHEET_ID",
+          "mode": "list",
+          "cachedResultName": "Lead Collection Database",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/YOUR_SPREADSHEET_ID/edit?usp=drivesdk"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": 1883806948,
+          "mode": "list",
+          "cachedResultName": "Logs",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/YOUR_SPREADSHEET_ID/edit#gid=1883806948"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "timestamp": "={{ new Date().toISOString() }}",
+            "lead_id": "={{ $('Check Duplicate and Categorize').item.json.lead_id }}",
+            "email": "={{ $('Check Duplicate and Categorize').item.json.email }}",
+            "result": "created",
+            "details": "={{ $('Notify Owner').first().json.error ? 'Lead saved. Email failed' : 'Lead saved. Email sent' }}"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "timestamp",
+              "displayName": "timestamp",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "lead_id",
+              "displayName": "lead_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "email",
+              "displayName": "email",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "result",
+              "displayName": "result",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "details",
+              "displayName": "details",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        1872,
+        0
+      ],
+      "id": "1f70b7c1-7c51-4813-9cd7-b130eef36a65",
+      "name": "Log Success",
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "zcA1ysjC3iObNgaa",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "value": "YOUR_SPREADSHEET_ID",
+          "mode": "list",
+          "cachedResultName": "Lead Collection Database",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/YOUR_SPREADSHEET_ID/edit?usp=drivesdk"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": 1883806948,
+          "mode": "list",
+          "cachedResultName": "Logs",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/YOUR_SPREADSHEET_ID/edit#gid=1883806948"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "timestamp": "={{ new Date().toISOString() }}",
+            "lead_id": "={{ $('Check Duplicate and Categorize').item.json.duplicate_of }}",
+            "email": "={{ $('Check Duplicate and Categorize').item.json.email }}",
+            "result": "duplicate",
+            "details": "Matched an existing lead. No new row created"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "timestamp",
+              "displayName": "timestamp",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "lead_id",
+              "displayName": "lead_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "email",
+              "displayName": "email",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "result",
+              "displayName": "result",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "details",
+              "displayName": "details",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        1456,
+        -192
+      ],
+      "id": "1d04bad7-00d2-47fd-a8af-a785b81b75f9",
+      "name": "Log Duplicate",
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "zcA1ysjC3iObNgaa",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "value": "YOUR_SPREADSHEET_ID",
+          "mode": "list",
+          "cachedResultName": "Lead Collection Database",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/YOUR_SPREADSHEET_ID/edit?usp=drivesdk"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": 1883806948,
+          "mode": "list",
+          "cachedResultName": "Logs",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/YOUR_SPREADSHEET_ID/edit#gid=1883806948"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "timestamp": "={{ new Date().toISOString() }}",
+            "email": "={{ $('Validate and Clean').item.json.email }}",
+            "result": "rejected",
+            "details": "={{ $('Validate and Clean').item.json.errors.join('; ') }}"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "timestamp",
+              "displayName": "timestamp",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "lead_id",
+              "displayName": "lead_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "email",
+              "displayName": "email",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "result",
+              "displayName": "result",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "details",
+              "displayName": "details",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        832,
+        96
+      ],
+      "id": "83e342fb-f989-4004-a681-b492feffad89",
+      "name": "Log Invalid",
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "zcA1ysjC3iObNgaa",
+          "name": "Google Sheets account"
+        }
+      }
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Webhook": {
+      "main": [
+        [
+          {
+            "node": "Validate and Clean",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Validate and Clean": {
+      "main": [
+        [
+          {
+            "node": "Is Valid?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Is Valid?": {
+      "main": [
+        [
+          {
+            "node": "Get Existing Leads",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Respond Invalid",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get Existing Leads": {
+      "main": [
+        [
+          {
+            "node": "Check Duplicate and Categorize",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Check Duplicate and Categorize": {
+      "main": [
+        [
+          {
+            "node": "Is Duplicate?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Is Duplicate?": {
+      "main": [
+        [
+          {
+            "node": "Respond Duplicate",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Save Lead to Sheet",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Save Lead to Sheet": {
+      "main": [
+        [
+          {
+            "node": "Notify Owner",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Notify Owner": {
+      "main": [
+        [
+          {
+            "node": "Respond Success",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Respond Success": {
+      "main": [
+        [
+          {
+            "node": "Log Success",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Respond Duplicate": {
+      "main": [
+        [
+          {
+            "node": "Log Duplicate",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Respond Invalid": {
+      "main": [
+        [
+          {
+            "node": "Log Invalid",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": true,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate",
+    "availableInMCP": false
+  },
+  "versionId": "79f138b3-aaa3-483c-a916-1e1caa6a9b5f",
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": ""
+  },
+  "id": "o5bBvbV6NXZkuncK",
+  "tags": []
+}
